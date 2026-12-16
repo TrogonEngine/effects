@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.0-alpha.3 - 2026-12-16
+
+### Breaking changes
+
+- fix!: name particle shaders by a pointer-free identifier ([#4](https://github.com/TrogonEngine/effects/pull/4))
+
+[Full comparison](https://github.com/TrogonEngine/effects/compare/v0.1.0-alpha.2...v0.1.0-alpha.3)
+
 ## v0.1.0-alpha.2 - 2026-12-16
 
 ### Added
