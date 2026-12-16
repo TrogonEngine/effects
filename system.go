@@ -2,7 +2,6 @@ package effects
 
 import (
 	"math"
-	"slices"
 
 	"github.com/go-gl/mathgl/mgl32"
 
@@ -28,6 +27,24 @@ type Play struct {
 	// function of the tick: it is asked for past ticks, where particles were
 	// born, and during a prewarm for ticks before Start, even negative ones.
 	Follow func(tick float64) Pose
+	// Modify, when set, changes each particle before it is drawn. It must be a
+	// pure function of the particle it is given, or pauses and replays differ.
+	// Bounds does not know about it.
+	Modify func(Particle) Particle
+}
+
+// Particle is one live particle, as [Play.Modify] sees it.
+type Particle struct {
+	Source string
+	// Age is the share of its life that has passed, Seconds the time since its
+	// birth, and Seed a number in [0, 1) that stays with it.
+	Age, Seconds, Seed float32
+	// Position and Velocity are in world space.
+	Position, Velocity mgl32.Vec3
+	HalfSize           mgl32.Vec2
+	Spin               float32
+	Color              mgl32.Vec4
+	Hide               bool
 }
 
 // System is a validated Effect. It holds no particles: a frame depends only
@@ -42,15 +59,9 @@ func New(e Effect) (*System, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
 	}
-	e.Sources = slices.Clone(e.Sources)
-	sys := &System{effect: e}
-	for i := range e.Sources {
-		s := &e.Sources[i]
-		s.Bursts, s.SizeOver, s.ColorOver = slices.Clone(s.Bursts), slices.Clone(s.SizeOver), slices.Clone(s.ColorOver)
-		if s.Floor != nil {
-			f := *s.Floor
-			s.Floor = &f
-		}
+	sys := &System{effect: e.clone()}
+	for i := range sys.effect.Sources {
+		s := &sys.effect.Sources[i]
 		if s.Direction != (mgl32.Vec3{}) {
 			s.Direction = s.Direction.Normalize()
 		}
@@ -67,11 +78,14 @@ func (sys *System) Sources() int { return len(sys.effect.Sources) }
 func (sys *System) Peak() int { return sys.peak }
 
 // Append adds the particles alive at a simulation tick and fractional tick
-// alpha in [0, 1). The renderer sorts them, so their order carries no meaning,
+// alpha in [0, 1), their looks and the lights of the effect's glows. The renderer sorts them, so their order carries no meaning,
 // but it is the same for the same arguments.
 func (sys *System) Append(p *gfx.FramePacket, play Play, tick uint64, alpha float32) {
 	for i := range sys.effect.Sources {
-		sys.effect.Sources[i].append(p, &play, play.ID+uint32(i), tick, alpha)
+		sys.effect.Sources[i].append(p, &play, play.ID+uint32(i), tick, alpha, sys.effect.Flat)
+	}
+	for i := range sys.effect.Glows {
+		sys.effect.Glows[i].append(p, &play, play.ID+uint32(i), float64(tick)+float64(alpha))
 	}
 }
 
@@ -88,7 +102,7 @@ func (play *Play) at(tick float64) Pose {
 	return pose
 }
 
-func (s *Source) append(p *gfx.FramePacket, play *Play, id uint32, tick uint64, alpha float32) {
+func (s *Source) append(p *gfx.FramePacket, play *Play, id uint32, tick uint64, alpha float32, flat bool) {
 	if tick < play.Start {
 		return
 	}
@@ -102,7 +116,7 @@ func (s *Source) append(p *gfx.FramePacket, play *Play, id uint32, tick uint64, 
 		stop = play.Stop - play.Start + uint64(s.Prewarm)
 	}
 	pose := play.at(float64(tick) + float64(alpha))
-	e := emission{s: s, p: p, play: play, id: id, pose: pose, center: pose.apply(s.middle()),
+	e := emission{s: s, p: p, play: play, id: id, flat: flat, pose: pose, center: pose.apply(s.middle()),
 		origin: float64(play.Start) - float64(s.Prewarm)}
 
 	period, life := s.period(), s.maxLife()
@@ -148,6 +162,8 @@ type emission struct {
 	p            *gfx.FramePacket
 	play         *Play
 	id           uint32
+	look         uint32 // Index in the packet plus one; set by the first particle.
+	looked, flat bool
 	pose         Pose
 	center       mgl32.Vec3
 	origin       float64 // Tick at which the first cycle starts.
@@ -169,13 +185,18 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 	speed := float64(s.Speed) * (1 + float64(s.Vary.Speed)*r.signed())
 	size := float32(1 + float64(s.Vary.Size)*r.signed())
 	bright := float32(1 + float64(s.Vary.Brightness)*r.signed())
-	pos, dir := s.Shape.sample(&r)
+	pos, dir := s.Shape.born(&r, e.flat)
 	if s.Direction != (mgl32.Vec3{}) {
-		dir = vec(s.Direction).tilt(float64(s.Spread), &r)
+		if dir = vec(s.Direction); e.flat {
+			dir = dir.fan(float64(s.Spread), &r)
+		} else {
+			dir = dir.tilt(float64(s.Spread), &r)
+		}
 	}
 	pos = pos.add(vec(s.Offset))
+	at := Pose{Rotation: mgl32.QuatIdent()}
 	if !s.Local {
-		at := e.pose
+		at = e.pose
 		if e.play.Follow != nil {
 			at = e.play.at(e.origin + float64(e.start) + birth)
 		}
@@ -183,7 +204,7 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 		dir = vec(at.Rotation.Rotate(dir.f32()))
 	}
 	t := age / 60
-	pos, ok := s.move(pos, dir.mul(speed), t)
+	pos, vel, ok := s.move(pos, dir.mul(speed), t)
 	if !ok {
 		return
 	}
@@ -193,9 +214,20 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 			pos[j] += float64(a) * (math.Sin(2*math.Pi*float64(s.Wobble.Frequency)*t+phase) - math.Sin(phase))
 		}
 	}
-	at := pos.f32()
-	if s.Local {
-		at = e.pose.apply(at)
+	if s.Swirl != 0 {
+		axis := mgl32.Vec3{0, 1, 0}
+		if e.flat {
+			axis = mgl32.Vec3{0, 0, 1}
+		}
+		around, centre := vec(at.Rotation.Rotate(axis)), vec(at.apply(s.Offset))
+		rate := float64(s.Swirl)
+		arm := pos.add(centre.mul(-1)).turn(around, rate*t)
+		pos = centre.add(arm)
+		vel = vel.turn(around, rate*t).add(around.cross(arm).mul(rate))
+	}
+	var spin float64
+	if s.Spin != (Spin{}) {
+		spin = float64(s.Spin.Angle)*r.signed() + float64(s.Spin.Rate)*r.signed()*t
 	}
 	u := float32(age / life)
 	color := s.Color
@@ -205,24 +237,52 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 	for j := range 3 {
 		color[j] *= bright
 	}
-	e.p.Billboards = append(e.p.Billboards, gfx.Billboard{
-		Position: at, Center: e.center, HalfSize: s.Size.Mul(size * sizeAt(s.SizeOver, u)),
-		Color: color, Emitter: e.id, Layer: s.Layer,
-	})
+	q := Particle{Source: s.Name, Age: u, Seconds: float32(t), Seed: min(float32(r.unit()), 1-1./(1<<24)),
+		Position: pos.f32(), Velocity: vel.f32(),
+		HalfSize: s.Size.Mul(size * sizeAt(s.SizeOver, u)), Spin: float32(spin), Color: color}
+	if s.Local {
+		q.Position, q.Velocity = e.pose.apply(q.Position), e.pose.Rotation.Rotate(q.Velocity)
+	}
+	if e.play.Modify != nil {
+		if q = e.play.Modify(q); q.Hide {
+			return
+		}
+	}
+	if !e.looked {
+		e.look, e.looked = s.Look.index(e.p), true
+	}
+	b := gfx.Billboard{
+		Position: q.Position, Center: e.center, HalfSize: q.HalfSize, Color: q.Color, Emitter: e.id, Layer: s.Layer,
+		Look: e.look, Age: q.Age, Seconds: q.Seconds, Seed: q.Seed, Spin: q.Spin,
+	}
+	switch {
+	case s.Facing == FaceGround:
+		sin, cos := math.Sincos(float64(q.Spin))
+		b.Right = e.pose.Rotation.Rotate(mgl32.Vec3{float32(cos), 0, -float32(sin)})
+		b.Up = e.pose.Rotation.Rotate(mgl32.Vec3{-float32(sin), 0, -float32(cos)})
+	case s.Stretch > 0:
+		if v := q.Velocity.Len(); v > 1e-4 {
+			b.Up = q.Velocity.Mul(1 / v)
+			b.HalfSize[1] += v * s.Stretch
+		}
+	}
+	e.p.Billboards = append(e.p.Billboards, b)
 }
 
-// move returns a particle's position t seconds after birth, and false once a
-// killing floor has taken it.
-func (s *Source) move(p, v vec3, t float64) (vec3, bool) {
+// move returns a particle's position and velocity t seconds after birth, and
+// false once a killing floor has taken it.
+func (s *Source) move(p, v vec3, t float64) (pos, vel vec3, alive bool) {
 	if s.Floor != nil {
 		return s.Floor.move(p, v, -float64(s.Acceleration[1]), t)
 	}
-	f, g := drag(float64(s.Drag), t)
+	k := float64(s.Drag)
+	f, g := drag(k, t)
 	a := s.pull()
 	for j := range p {
 		p[j] += v[j]*f + a[j]*g
+		v[j] += (a[j] - k*v[j]) * f // From the integral of v' = a - k*v.
 	}
-	return p, true
+	return p, v, true
 }
 
 // pull is the acceleration of a particle at rest: wind acts through drag.
@@ -240,7 +300,7 @@ func drag(k, t float64) (f, g float64) {
 }
 
 // move follows the ballistic arcs between bounces under gravity g.
-func (fl *Floor) move(p, v vec3, g, t float64) (vec3, bool) {
+func (fl *Floor) move(p, v vec3, g, t float64) (pos, vel vec3, alive bool) {
 	floor := float64(fl.Height)
 	p[1] = max(p[1], floor)
 	h := p[1] - floor
@@ -248,7 +308,7 @@ func (fl *Floor) move(p, v vec3, g, t float64) (vec3, bool) {
 	span := (v[1] + hit) / g
 	for n := 0; t >= span; n++ {
 		if fl.Kill {
-			return p, false
+			return p, v, false
 		}
 		p[0] += v[0] * span
 		p[2] += v[2] * span
@@ -257,13 +317,14 @@ func (fl *Floor) move(p, v vec3, g, t float64) (vec3, bool) {
 		v = vec3{v[0] * (1 - float64(fl.Friction)), hit, v[2] * (1 - float64(fl.Friction))}
 		span = 2 * hit / g
 		if n == maxBounces-1 || span < 1./240 {
-			return p, true
+			return p, vec3{}, true
 		}
 	}
 	p[0] += v[0] * t
 	p[2] += v[2] * t
 	p[1] = max(floor, p[1]+v[1]*t-.5*g*t*t)
-	return p, true
+	v[1] -= g * t
+	return p, v, true
 }
 
 // middle is the average position half way through a life, before the pose. All
@@ -310,6 +371,9 @@ func (s *Source) bounds(pose Pose) (lo, hi mgl32.Vec3) {
 			spread = float64(s.Shape.Angle)
 		}
 	}
+	if speed < 0 {
+		axis, speed = axis.mul(-1), -speed
+	}
 	axis = vec(at.Rotation.Rotate(axis.f32()))
 	var min3, max3 vec3
 	for j := range 3 {
@@ -343,6 +407,21 @@ func (s *Source) bounds(pose Pose) (lo, hi mgl32.Vec3) {
 		grow = 1
 	}
 	size := float64(s.Size.Len() * grow * (1 + s.Vary.Size))
+	if s.Swirl != 0 {
+		// Swirl keeps the distance from its axis: take the ball around it.
+		var far vec3
+		for j := range far {
+			far[j] = max(math.Abs(min3[j]-origin[j]), math.Abs(max3[j]-origin[j]))
+		}
+		for j, r := 0, far.len(); j < 3; j++ {
+			min3[j], max3[j] = origin[j]-r, origin[j]+r
+		}
+	}
+	if s.Stretch > 0 {
+		// No particle is faster than its birth speed and all it is given.
+		fast := speed + a.len()*t + math.Abs(float64(s.Swirl))*max3.add(min3.mul(-1)).len()
+		size += fast * float64(s.Stretch)
+	}
 	mid, half := min3.add(max3).mul(.5), max3.add(min3.mul(-1)).mul(.5)
 	if s.Local {
 		mid = vec(pose.apply(mid.f32()))

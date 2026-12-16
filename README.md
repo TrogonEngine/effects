@@ -32,12 +32,57 @@ sys, err := effects.New(sparks)
 sys.Append(frame, effects.Play{ID: 100, Start: hitTick, Pose: effects.Pose{Position: hit}}, tick, alpha)
 ```
 
-- `effects.Presets()` lists steam, smoke, fire, sparks, dust, splash, rain and snow. Change the returned `Effect` before `New` to adapt one.
+- `effects.Presets()` lists the 16 ready-made kinds, from steam and fire to explosion, lightning and portal. `Generate` varies them.
 - `Play.Follow` moves the effect. Particles keep the pose of their birth unless the source is `Local`. `Play.Stop` ends emission and lets live particles finish.
 - `Bounds` gives a box for culling and `Peak` the capacity to reserve. With that capacity `Append` does not allocate.
 - `Load` and `Save` use JSON and refuse unknown fields.
 
-The renderer draws particles as soft discs that face the camera. It has no textures, flipbooks, spin, velocity stretching or depth fade for them yet.
+## Generate effects for 3D and 2D
+
+[`Generate`](generate.go) makes an effect from a short recipe. The same recipe always gives the same effect, and a new seed gives a new variation.
+
+```go
+e, err := effects.Generate(effects.Recipe{
+    Kind: "explosion", Seed: 7, Size: 2,
+    Colors: []mgl32.Vec3{{.2, .4, 1}},
+})
+flat, err := effects.Generate(effects.Recipe{Kind: "fire", Flat: true}) // for a 2D scene
+```
+
+The command writes the same thing as JSON for `Load`:
+
+```sh
+go run ./cmd/effectgen -kind explosion -2d -seed 7 -set sources.sparks.speed=12 -o boom.json
+```
+
+## Light and shaders
+
+A source's [`Look`](look.go) says how much of the scene's light its particles take, how much passes through them and whether they are round. [`Glow`](glow.go) does the reverse: it is a light the effect casts on the scene. Both work in 3D and in the renderer's [2D scene](https://github.com/TrogonEngine/render/tree/main/scene2d).
+
+Give the renderer an effect's shaders before its first frame. Without them the particles are soft discs.
+
+```go
+err := sys.AddShaders(renderer, pass2D) // either or both
+```
+
+To draw particles your own way, write one WGSL function and put it in the effect's `Shaders`. The same text runs in 3D and in 2D, and the renderer adds the light.
+
+```wgsl
+fn surface(p: Particle) -> Surface {
+    let ring = 1.0 - smoothstep(0.0, 0.1, abs(length(p.uv) - p.age));
+    return painted(vec4<f32>(p.color.rgb, p.color.a * ring));
+}
+```
+
+[particle.wgsl](https://github.com/TrogonEngine/render/blob/main/shaders/particle.wgsl) lists what a shader can read, return and call. `StockShader` returns the text of the nine that come with the module, to start from.
+
+## Change anything
+
+- An `Effect` is plain data: change any field, or use `Set` with a path such as `"sources.flame.look.light"`. `Fields` lists every number with its range, for an inspector.
+- `Spin`, `Swirl`, `Stretch` and `Facing` turn particles, carry them around an axis, stretch them along their path and lay them on the ground.
+- `Play.Modify` is called for each particle, to move, recolour or hide it from Go. Keep it a pure function, so that pauses and replays still match.
+
+Particles have no image textures or flipbooks. In 3D they do not fade where they meet a surface, so large smoke shows a line on the ground.
 
 Run `GOWORK=off go test ./...` to verify the [executable example and replay tests](emitter_test.go).
 

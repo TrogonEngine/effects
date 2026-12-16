@@ -56,6 +56,52 @@ func (r *rng) unit() float64 {
 
 func (r *rng) signed() float64 { return 2*r.unit() - 1 }
 
+func (v vec3) cross(w vec3) vec3 {
+	return vec3{v[1]*w[2] - v[2]*w[1], v[2]*w[0] - v[0]*w[2], v[0]*w[1] - v[1]*w[0]}
+}
+
+// turn rotates v by angle around unit axis.
+func (v vec3) turn(axis vec3, angle float64) vec3 {
+	sin, cos := math.Sincos(angle)
+	along := axis[0]*v[0] + axis[1]*v[1] + axis[2]*v[2]
+	return v.mul(cos).add(axis.cross(v).mul(sin)).add(axis.mul(along * (1 - cos)))
+}
+
+// fan is tilt in the XY plane.
+func (v vec3) fan(half float64, r *rng) vec3 {
+	return v.turn(vec3{0, 0, 1}, half*r.signed())
+}
+
+func (s Shape) born(r *rng, flat bool) (pos, out vec3) {
+	if flat {
+		return s.sampleFlat(r)
+	}
+	return s.sample(r)
+}
+
+// sampleFlat is sample in the XY plane: a Sphere or Disc is a circle, a Box a
+// rectangle and a Cone a line whose directions fan out from +Y.
+func (s Shape) sampleFlat(r *rng) (pos, out vec3) {
+	hollow, radius := float64(s.Hollow), float64(s.Radius)
+	switch s.Kind {
+	case Box:
+		pos = vec3{float64(s.Half[0]) * r.signed(), float64(s.Half[1]) * r.signed()}
+		if n := pos.len(); n > 0 {
+			return pos, pos.mul(1 / n)
+		}
+	case Cone:
+		d := r.signed()
+		d = math.Copysign(hollow, d) + (1-hollow)*d
+		sin, cos := math.Sincos(float64(s.Angle) * d)
+		return vec3{radius * d, 0, 0}, vec3{sin, cos, 0}
+	case Sphere, Disc:
+		sin, cos := math.Sincos(2 * math.Pi * r.unit())
+		out = vec3{cos, sin, 0}
+		return out.mul(radius * math.Sqrt(hollow*hollow+(1-hollow*hollow)*r.unit())), out
+	}
+	return pos, vec3{0, 1, 0}.fan(math.Pi, r)
+}
+
 // sample returns a birth position and the outward direction there.
 func (s Shape) sample(r *rng) (pos, out vec3) {
 	up := vec3{0, 1, 0}

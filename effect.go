@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/go-gl/mathgl/mgl32"
 )
@@ -28,8 +29,13 @@ type Effect struct {
 	Name string `json:"name"`
 	// Budget caps the particles alive at once, summed over the sources.
 	// New refuses an effect that can exceed it. Zero means DefaultBudget.
-	Budget  int      `json:"budget,omitzero"`
+	Budget int `json:"budget,omitzero"`
+	// Flat keeps the effect in the pose's XY plane, for a 2D scene: births,
+	// directions and Swirl turn in that plane and every Z stays zero.
+	Flat    bool     `json:"flat,omitzero"`
 	Sources []Source `json:"sources"`
+	Glows   []Glow   `json:"glows,omitempty"`
+	Shaders []Shader `json:"shaders,omitempty"`
 }
 
 // Source emits particles in cycles of Duration ticks at 60 Hz. Lengths are in
@@ -58,14 +64,18 @@ type Source struct {
 	Direction mgl32.Vec3 `json:"direction,omitzero"`
 	// Spread is the half angle of the cone of directions around Direction.
 	Spread float32 `json:"spread,omitzero"`
-	Speed  float32 `json:"speed,omitzero"`
+	// Speed may be negative, to pull particles in towards the Shape's centre.
+	Speed float32 `json:"speed,omitzero"`
 
 	Acceleration mgl32.Vec3 `json:"acceleration,omitzero"`
 	// Drag pulls the velocity towards Wind at this rate per second.
 	Drag   float32    `json:"drag,omitzero"`
 	Wind   mgl32.Vec3 `json:"wind,omitzero"`
 	Wobble Wobble     `json:"wobble,omitzero"`
-	Floor  *Floor     `json:"floor,omitempty"`
+	// Swirl turns particles around the axis through Offset, in radians per
+	// second: local Y, or Z in a Flat effect.
+	Swirl float32 `json:"swirl,omitzero"`
+	Floor *Floor  `json:"floor,omitempty"`
 
 	Lifetime uint32 `json:"lifetime"`
 	// Size is the half-size of the billboard and Color its linear RGBA. The
@@ -75,6 +85,29 @@ type Source struct {
 	Color     mgl32.Vec4 `json:"color"`
 	ColorOver []ColorKey `json:"color_over,omitempty"`
 	Vary      Vary       `json:"vary,omitzero"`
+
+	Look Look `json:"look,omitzero"`
+	// Facing is how the billboard turns: the camera by default.
+	Facing string `json:"facing,omitzero"`
+	// Spin turns each particle on its own.
+	Spin Spin `json:"spin,omitzero"`
+	// Stretch makes a streak that follows the velocity, longer by this many
+	// seconds of travel on each side.
+	Stretch float32 `json:"stretch,omitzero"`
+}
+
+// Facings.
+const (
+	FaceCamera = "camera"
+	// FaceGround lies in the pose's XZ plane, as a shock wave does.
+	FaceGround = "ground"
+)
+
+// Spin turns each particle by a random angle up to Angle either way, and
+// keeps turning it at a random rate up to Rate radians per second either way.
+type Spin struct {
+	Angle float32 `json:"angle,omitzero"`
+	Rate  float32 `json:"rate,omitzero"`
 }
 
 // Burst emits Count particles at once, At ticks into each cycle.
@@ -200,7 +233,36 @@ func (e Effect) Validate() error {
 		if err := s.validate(); err != nil {
 			return fail("source %q: %w", s.Name, err)
 		}
+		if n := s.Look.Shader; strings.HasPrefix(n, "trogon.") && !slices.Contains(StockShaders(), n) &&
+			!slices.ContainsFunc(e.Shaders, func(o Shader) bool { return o.Name == n }) {
+			return fail("source %q: look.shader: unknown stock shader %q", s.Name, n)
+		}
+		if e.Flat {
+			if err := s.validateFlat(); err != nil {
+				return fail("source %q: flat: %w", s.Name, err)
+			}
+		}
 		peak += s.peak()
+	}
+	if len(e.Glows) > maxSources || len(e.Shaders) > maxSources {
+		return fail("has %d glows and %d shaders, want at most %d of each", len(e.Glows), len(e.Shaders), maxSources)
+	}
+	for i := range e.Glows {
+		g := &e.Glows[i]
+		if g.Name == "" || slices.ContainsFunc(e.Glows[:i], func(o Glow) bool { return o.Name == g.Name }) {
+			return fail("glow %d: name %q is empty or used twice", i, g.Name)
+		}
+		if err := g.validate(); err != nil {
+			return fail("glow %q: %w", g.Name, err)
+		}
+	}
+	for i, s := range e.Shaders {
+		if s.Name == "" || slices.ContainsFunc(e.Shaders[:i], func(o Shader) bool { return o.Name == s.Name }) {
+			return fail("shader %d: name %q is empty or used twice", i, s.Name)
+		}
+		if s.WGSL == "" {
+			return fail("shader %q: wgsl is empty", s.Name)
+		}
 	}
 	if b := e.budget(); peak > b {
 		return fail("up to %d particles live at once, over the budget of %d", peak, b)
@@ -218,39 +280,96 @@ func (e Effect) budget() int {
 // within also refuses NaN, which fails every comparison.
 func within(v, lo, hi float32) bool { return v >= lo && v <= hi }
 
-func (s *Source) validate() error {
-	type limit struct {
-		name   string
-		v      []float32
-		lo, hi float32
+// limit is the range of one number or vector of an effect. The path of
+// component i of v ends in base+i, or has no index when base is negative.
+type limit struct {
+	name   string
+	base   int
+	v      []float32
+	lo, hi float32
+}
+
+func (s *Source) limits() []limit {
+	return []limit{
+		{"offset", 0, s.Offset[:], -maxExtent, maxExtent},
+		{"shape.radius", -1, []float32{s.Shape.Radius}, 0, maxExtent},
+		{"shape.half", 0, s.Shape.Half[:], 0, maxExtent},
+		{"shape.hollow", -1, []float32{s.Shape.Hollow}, 0, 1},
+		{"shape.angle", -1, []float32{s.Shape.Angle}, 0, math.Pi / 2},
+		{"direction", 0, s.Direction[:], -maxExtent, maxExtent},
+		{"spread", -1, []float32{s.Spread}, 0, math.Pi},
+		{"speed", -1, []float32{s.Speed}, -maxExtent, maxExtent},
+		{"acceleration", 0, s.Acceleration[:], -maxExtent, maxExtent},
+		{"drag", -1, []float32{s.Drag}, 0, 1000},
+		{"wind", 0, s.Wind[:], -maxExtent, maxExtent},
+		{"wobble.amplitude", 0, s.Wobble.Amplitude[:], 0, maxExtent},
+		{"wobble.frequency", -1, []float32{s.Wobble.Frequency}, 0, 30},
+		{"size", 0, s.Size[:], 0, maxExtent},
+		{"color", 0, s.Color[:3], 0, maxExtent},
+		{"color", 3, s.Color[3:], 0, 1},
+		{"vary.lifetime", -1, []float32{s.Vary.Lifetime}, 0, .99},
+		{"vary.speed", -1, []float32{s.Vary.Speed}, 0, .99},
+		{"vary.size", -1, []float32{s.Vary.Size}, 0, .99},
+		{"vary.brightness", -1, []float32{s.Vary.Brightness}, 0, .99},
+		{"swirl", -1, []float32{s.Swirl}, -1000, 1000},
+		{"spin.angle", -1, []float32{s.Spin.Angle}, 0, math.Pi},
+		{"spin.rate", -1, []float32{s.Spin.Rate}, 0, 1000},
+		{"stretch", -1, []float32{s.Stretch}, 0, 1000},
+		{"look.params", 0, s.Look.Params[:], -maxExtent, maxExtent},
+		{"look.light", -1, []float32{s.Look.Light}, 0, 1},
+		{"look.scatter", -1, []float32{s.Look.Scatter}, 0, 1},
+		{"look.round", -1, []float32{s.Look.Round}, 0, 1},
 	}
-	for _, l := range []limit{
-		{"offset", s.Offset[:], -maxExtent, maxExtent},
-		{"shape.radius", []float32{s.Shape.Radius}, 0, maxExtent},
-		{"shape.half", s.Shape.Half[:], 0, maxExtent},
-		{"shape.hollow", []float32{s.Shape.Hollow}, 0, 1},
-		{"shape.angle", []float32{s.Shape.Angle}, 0, math.Pi / 2},
-		{"direction", s.Direction[:], -maxExtent, maxExtent},
-		{"spread", []float32{s.Spread}, 0, math.Pi},
-		{"speed", []float32{s.Speed}, 0, maxExtent},
-		{"acceleration", s.Acceleration[:], -maxExtent, maxExtent},
-		{"drag", []float32{s.Drag}, 0, 1000},
-		{"wind", s.Wind[:], -maxExtent, maxExtent},
-		{"wobble.amplitude", s.Wobble.Amplitude[:], 0, maxExtent},
-		{"wobble.frequency", []float32{s.Wobble.Frequency}, 0, 30},
-		{"size", s.Size[:], 0, maxExtent},
-		{"color", s.Color[:3], 0, maxExtent},
-		{"color alpha", s.Color[3:], 0, 1},
-		{"vary.lifetime", []float32{s.Vary.Lifetime}, 0, .99},
-		{"vary.speed", []float32{s.Vary.Speed}, 0, .99},
-		{"vary.size", []float32{s.Vary.Size}, 0, .99},
-		{"vary.brightness", []float32{s.Vary.Brightness}, 0, .99},
-	} {
-		for _, v := range l.v {
+}
+
+func (l *limit) path(i int) string {
+	if l.base < 0 {
+		return l.name
+	}
+	return fmt.Sprintf("%s.%d", l.name, l.base+i)
+}
+
+func checkLimits(limits []limit) error {
+	for _, l := range limits {
+		for i, v := range l.v {
 			if !within(v, l.lo, l.hi) {
-				return fmt.Errorf("%s: %v is outside %v to %v", l.name, v, l.lo, l.hi)
+				return fmt.Errorf("%s: %v is outside %v to %v", l.path(i), v, l.lo, l.hi)
 			}
 		}
+	}
+	return nil
+}
+
+func (s *Source) validateFlat() error {
+	for _, v := range []struct {
+		name string
+		z    float32
+	}{
+		{"offset", s.Offset[2]}, {"shape.half", s.Shape.Half[2]}, {"direction", s.Direction[2]},
+		{"acceleration", s.Acceleration[2]}, {"wind", s.Wind[2]}, {"wobble.amplitude", s.Wobble.Amplitude[2]},
+	} {
+		if v.z != 0 {
+			return fmt.Errorf("%s: has a depth of %v", v.name, v.z)
+		}
+	}
+	if s.Facing == FaceGround {
+		return fmt.Errorf("facing: %q needs depth", s.Facing)
+	}
+	if s.Floor != nil && s.Swirl != 0 {
+		return fmt.Errorf("floor: excludes swirl")
+	}
+	return nil
+}
+
+func (s *Source) validate() error {
+	if err := checkLimits(s.limits()); err != nil {
+		return err
+	}
+	switch {
+	case s.Facing != "" && s.Facing != FaceCamera && s.Facing != FaceGround:
+		return fmt.Errorf("facing: unknown %q", s.Facing)
+	case s.Stretch != 0 && (s.Facing == FaceGround || s.Spin != Spin{}):
+		return fmt.Errorf("stretch: excludes spin and facing the ground")
 	}
 	for _, t := range []struct {
 		name  string
@@ -303,13 +422,8 @@ func (s *Source) validate() error {
 			return fmt.Errorf("floor: excludes drag and wobble")
 		}
 	}
-	for i, k := range s.SizeOver {
-		if !within(k.Scale, 0, maxExtent) {
-			return fmt.Errorf("size_over[%d].scale: %v is outside 0 to %v", i, k.Scale, maxExtent)
-		}
-		if err := keyOrder("size_over", i, k.At, i > 0 && !(k.At > s.SizeOver[max(i, 1)-1].At)); err != nil {
-			return err
-		}
+	if err := checkSizeKeys("size_over", s.SizeOver); err != nil {
+		return err
 	}
 	for i, k := range s.ColorOver {
 		for j, v := range k.Color {
@@ -318,6 +432,18 @@ func (s *Source) validate() error {
 			}
 		}
 		if err := keyOrder("color_over", i, k.At, i > 0 && !(k.At > s.ColorOver[max(i, 1)-1].At)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkSizeKeys(curve string, keys []SizeKey) error {
+	for i, k := range keys {
+		if !within(k.Scale, 0, maxExtent) {
+			return fmt.Errorf("%s[%d].scale: %v is outside 0 to %v", curve, i, k.Scale, maxExtent)
+		}
+		if err := keyOrder(curve, i, k.At, i > 0 && !(k.At > keys[max(i, 1)-1].At)); err != nil {
 			return err
 		}
 	}
