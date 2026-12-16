@@ -1,6 +1,20 @@
 # Trogon Effects
 
-Sample CPU particles into a Trogon frame packet. Each particle follows the simulation clock, so a paused viewport and a replay produce the same billboards. Sampling works without a GPU.
+Particle effects for 3D and 2D, computed on the CPU. They follow the simulation clock, so a paused game and a replay show the same particles.
+
+[Guide](https://trogonengine.github.io/guide/#effects) · [All modules](https://trogonengine.github.io/#modules) · [Changelog](CHANGELOG.md)
+
+## Install
+
+```sh
+go get github.com/trogonengine/effects@latest
+```
+
+Needs Go 1.27 or later.
+
+## Emit particles
+
+An `Emitter` adds its particles to a frame packet. It needs no GPU.
 
 ```go
 import (
@@ -84,10 +98,14 @@ fn surface(p: Particle) -> Surface {
 
 Particles have no image textures or flipbooks. In 3D they do not fade where they meet a surface, so large smoke shows a line on the ground.
 
-Run `GOWORK=off go test ./...` to verify the [executable example and replay tests](emitter_test.go).
+## Test
 
-## Releases
+```sh
+GOWORK=off go test ./...
+```
 
-This module has its own [version](VERSION). A release tag must match that file. The [SDK](https://github.com/TrogonEngine/trogon) tests compatible updates before adopting them. Use the exact version selected in the SDK's go.mod to reproduce a game build.
+## Releases and license
 
-[Changelog](CHANGELOG.md) · [Release policy](https://github.com/TrogonEngine/trogon/blob/main/docs/versions.md)
+Trogon is before 1.0, so a release can change an API or a file format in place. Each module has its own [version](VERSION) and tag. The [SDK](https://github.com/TrogonEngine/trogon) tests updates before it adopts them. See the [release policy](https://github.com/TrogonEngine/trogon/blob/main/docs/versions.md).
+
+No license has been chosen for this module yet.
