@@ -73,8 +73,9 @@ func New(e Effect) (*System, error) {
 // Sources returns the number of sources, and so of emitter IDs, per Play.
 func (sys *System) Sources() int { return len(sys.effect.Sources) }
 
-// Peak returns the most particles one Play can have alive at once. Grow a
-// frame's Billboards by it to append without allocating.
+// Peak bounds the number of live particles in one Play. Reserve that many
+// extra Billboards. Looks and Lights need their own capacity for up to one
+// look per source and one light per glow.
 func (sys *System) Peak() int { return sys.peak }
 
 // Append adds the particles alive at a simulation tick and fractional tick
