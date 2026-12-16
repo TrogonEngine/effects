@@ -96,7 +96,7 @@ func (sys *System) AddShaders(to ...gfx.ParticleShaders) error {
 
 // index returns the look's number in the packet, adding it if it is new.
 func (l *Look) index(p *gfx.FramePacket) uint32 {
-	g := gfx.ParticleLook{Shader: l.Shader, Params: l.Params, Additive: l.Additive, Light: l.Light, Scatter: l.Scatter, Round: l.Round}
+	g := gfx.ParticleLook{Shader: gfx.ParticleShaderOf(l.Shader), Params: l.Params, Additive: l.Additive, Light: l.Light, Scatter: l.Scatter, Round: l.Round}
 	if g == (gfx.ParticleLook{}) {
 		return 0
 	}
