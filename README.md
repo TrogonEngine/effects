@@ -2,7 +2,7 @@
 
 Particle effects for 3D and 2D, computed on the CPU. They follow the simulation clock, so a paused game and a replay show the same particles.
 
-[Guide](https://trogonengine.github.io/guide/#effects) · [All modules](https://trogonengine.github.io/#modules) · [Changelog](CHANGELOG.md)
+[Documentation](https://trogonengine.github.io/docs/effects/) · [All modules](https://trogonengine.github.io/docs/#modules) · [Changelog](CHANGELOG.md)
 
 ## Install
 
