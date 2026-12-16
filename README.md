@@ -17,23 +17,36 @@ Needs Go 1.27 or later.
 An `Emitter` adds its particles to a frame packet. It needs no GPU.
 
 ```go
+package main
+
 import (
-    "github.com/trogonengine/core/contracts/gfx"
-    "github.com/trogonengine/effects"
+	"fmt"
+
+	"github.com/trogonengine/core/contracts/gfx"
+	"github.com/trogonengine/effects"
 )
 
-func appendSteam(frame *gfx.FramePacket, tick uint64, alpha float32) {
-    steam := effects.Emitter{
-        ID: 8, Count: 32, Lifetime: 120,
-        Velocity: [3]float32{0, 2, 0}, Jitter: [3]float32{.1, 0, .1},
-        Start: [2]float32{.05, .05}, End: [2]float32{.4, .4},
-        Color: [4]float32{1, 1, 1, .25},
-    }
-    steam.Append(frame, tick, alpha)
+func main() {
+	steam := effects.Emitter{
+		ID: 8, Count: 32, Lifetime: 120,
+		Velocity: [3]float32{0, 2, 0}, Jitter: [3]float32{.1, 0, .1},
+		Start: [2]float32{.05, .05}, End: [2]float32{.4, .4},
+		Color: [4]float32{1, 1, 1, .25},
+	}
+	frame := gfx.FramePacket{Tick: 60, Alpha: .5}
+	steam.Append(&frame, frame.Tick, frame.Alpha)
+	fmt.Println(len(frame.Billboards)) // 32
 }
 ```
 
-Append after scene extraction and before frame publication. Use a stable ID per emitter. Lifetime and tick use a 60 Hz clock. Alpha is the fractional tick in `[0, 1)`. Start and End specify billboard half-sizes.
+## Sample each frame
+
+Call [`Emitter.Append`](emitter.go) after scene extraction and before frame publication. It adds `Count` billboards to the packet, preserving earlier emitters. When reusing a packet, call `frame.Reset()` **before** extracting the next scene. This clears all frame data and keeps the slice capacity.
+
+- `Tick` and `Lifetime` count 60 Hz ticks. `Alpha` is the fractional tick in `[0, 1)`. The example samples a continuous emitter at tick 60.5. Each particle repeats every 120 ticks.
+- `Velocity` and `Jitter` use world units per second. `Acceleration` uses world units per second squared. A stable `ID` keeps the same starting spread, velocity jitter and age offsets when seeking or replaying.
+- `Start` and `End` are half-width and half-height in world units. They interpolate linearly. Opacity peaks at `Color[3]` halfway through a particle's lifetime and fades to zero at the ends.
+- A zero `Lifetime` or nonpositive `Count` leaves the packet unchanged.
 
 ## Build an effect
 
@@ -48,7 +61,9 @@ sys.Append(frame, effects.Play{ID: 100, Start: hitTick, Pose: effects.Pose{Posit
 
 - `effects.Presets()` lists the 16 ready-made kinds, from steam and fire to explosion, lightning and portal. `Generate` varies them.
 - `Play.Follow` moves the effect. Particles keep the pose of their birth unless the source is `Local`. `Play.Stop` ends emission and lets live particles finish.
-- `Bounds` gives a box for culling and `Peak` the capacity to reserve. With that capacity `Append` does not allocate.
+- `Play.ID` is the first emitter ID. Reserve `sys.Sources()` consecutive IDs for each play.
+- `Bounds` gives a box for a fixed pose. If `Play.Follow` moves the effect, combine the boxes for the poses over the longest particle lifetime. Account for any changes from `Play.Modify` yourself.
+- To avoid growing the frame slices, leave room for `sys.Peak()` more billboards, up to `sys.Sources()` new entries in `frame.Looks` and up to `len(sparks.Glows)` new lights.
 - `Load` and `Save` use JSON and refuse unknown fields.
 
 ## Generate effects for 3D and 2D
