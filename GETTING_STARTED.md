@@ -1,8 +1,6 @@
-# Trogon Effects
+# Particle emitters and shaders
 
 Particle effects for 3D and 2D, computed on the CPU. They follow the simulation clock, so a paused game and a replay show the same particles.
-
-[Documentation](https://trogonengine.github.io/docs/effects/) · [All modules](https://trogonengine.github.io/docs/#modules) · [Changelog](CHANGELOG.md)
 
 ## Install
 
@@ -121,6 +119,6 @@ GOWORK=off go test ./...
 
 ## Releases and license
 
-Trogon is before 1.0, so a release can change an API or a file format in place. Each module has its own [version](VERSION) and tag. The [SDK](https://github.com/TrogonEngine/trogon) tests updates before it adopts them. See the [release policy](https://github.com/TrogonEngine/trogon/blob/main/docs/versions.md).
+Trogon is before 1.0, so a release can change an API or a file format in place. Each module has its own [version](VERSION) and tag. The [SDK](https://trogonengine.github.io/docs/trogon/) tests updates before it adopts them. See the [release policy](https://trogonengine.github.io/docs/trogon/versions/).
 
 No license has been chosen for this module yet.
