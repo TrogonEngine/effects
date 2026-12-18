@@ -41,12 +41,12 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: TrogonEngine/trogon/.github/actions/release@e5f43605a52ccbb9d4b1129c6a85dd0a3cc23087
+      - uses: TrogonEngine/trogon/.github/actions/release@ebb93425193f0c55fe5858943ec8019fcd241690
         with:
           token: ${{ github.token }}

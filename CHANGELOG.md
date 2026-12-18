@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.1.0-alpha.4 - 2026-12-16
+
+### Changed
+
+- docs: show replayable steam and correct frame capacity guidance ([#8](https://github.com/TrogonEngine/effects/pull/8))
+
+[Full comparison](https://github.com/TrogonEngine/effects/compare/v0.1.0-alpha.3...v0.1.0-alpha.4)
+
+## v0.1.0-alpha.3 - 2026-12-16
+
+### Breaking changes
+
+- fix!: name particle shaders by a pointer-free identifier ([#4](https://github.com/TrogonEngine/effects/pull/4))
+
+[Full comparison](https://github.com/TrogonEngine/effects/compare/v0.1.0-alpha.2...v0.1.0-alpha.3)
+
+## v0.1.0-alpha.2 - 2026-12-16
+
+### Added
+
+- feat: generate lit 2D and 3D effects with custom shaders ([#2](https://github.com/TrogonEngine/effects/pull/2))
+
+[Full comparison](https://github.com/TrogonEngine/effects/compare/v0.1.0-alpha.1...v0.1.0-alpha.2)
+
 ## v0.1.0-alpha.1 - 2026-12-13
 
 - Sample deterministic CPU particles for simulation, replay and paused viewports.
