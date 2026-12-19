@@ -259,8 +259,12 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 	switch {
 	case s.Facing == FaceGround:
 		sin, cos := math.Sincos(float64(q.Spin))
-		b.Right = e.pose.Rotation.Rotate(mgl32.Vec3{float32(cos), 0, -float32(sin)})
-		b.Up = e.pose.Rotation.Rotate(mgl32.Vec3{-float32(sin), 0, -float32(cos)})
+		rotation := at.Rotation
+		if s.Local {
+			rotation = e.pose.Rotation
+		}
+		b.Right = rotation.Rotate(mgl32.Vec3{float32(cos), 0, -float32(sin)})
+		b.Up = rotation.Rotate(mgl32.Vec3{-float32(sin), 0, -float32(cos)})
 	case s.Stretch > 0:
 		if v := q.Velocity.Len(); v > 1e-4 {
 			b.Up = q.Velocity.Mul(1 / v)

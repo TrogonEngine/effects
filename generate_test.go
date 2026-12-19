@@ -332,6 +332,21 @@ func TestLookSpinStretchSwirl(t *testing.T) {
 		t.Errorf("ground card faces %v", n)
 	}
 
+	turn := effects.Play{Follow: func(tick float64) effects.Pose {
+		return effects.Pose{Rotation: mgl32.QuatRotate(float32(tick)/10, mgl32.Vec3{1, 0, 0})}
+	}}
+	for _, local := range []bool{false, true} {
+		cards := system(t, source(func(s *effects.Source) { s.Local, s.Facing = local, effects.FaceGround }))
+		card := frame(cards, turn, 10, 0)[0]
+		want := mgl32.Vec3{0, 1, 0}
+		if local {
+			want = turn.Follow(10).Rotation.Rotate(want)
+		}
+		if normal := card.Right.Cross(card.Up); !near(normal, want, 1e-5) {
+			t.Errorf("local %v: normal %v, want %v", local, normal, want)
+		}
+	}
+
 	// Modify changes and hides.
 	mod := effects.Play{Modify: func(p effects.Particle) effects.Particle {
 		p.Color, p.Position[1], p.Hide = mgl32.Vec4{1, 0, 0, 1}, 9, p.Source == "b"
