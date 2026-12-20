@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.1.0-alpha.5 - 2026-12-20
+
+### Changed
+
+- Add weather rendering and particle motion support ([#14](https://github.com/TrogonEngine/effects/pull/14))
+- Apply emitter rotation to local ground-facing effects ([#13](https://github.com/TrogonEngine/effects/pull/13))
+- Connect Trogon Effects to the GitHub Pages guides ([#12](https://github.com/TrogonEngine/effects/pull/12))
+- Document particle emission and replay with a steam example ([#10](https://github.com/TrogonEngine/effects/pull/10))
+
+[Full comparison](https://github.com/TrogonEngine/effects/compare/v0.1.0-alpha.4...v0.1.0-alpha.5)
+
 ## v0.1.0-alpha.4 - 2026-12-16
 
 ### Changed
