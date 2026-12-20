@@ -31,6 +31,9 @@ type Play struct {
 	// pure function of the particle it is given, or pauses and replays differ.
 	// Bounds does not know about it.
 	Modify func(Particle) Particle
+	// Weather samples world-space flow and terrain before Modify. Include
+	// the extra drift and ripple radius when culling by Bounds.
+	Weather *Weather
 }
 
 // Particle is one live particle, as [Play.Modify] sees it.
@@ -75,7 +78,7 @@ func (sys *System) Sources() int { return len(sys.effect.Sources) }
 
 // Peak bounds the number of live particles in one Play. Reserve that many
 // extra Billboards. Looks and Lights need their own capacity for up to one
-// look per source and one light per glow.
+// look per source and one light per glow. Weather ripples need one extra look.
 func (sys *System) Peak() int { return sys.peak }
 
 // Append adds the particles alive at a simulation tick and fractional tick
@@ -205,15 +208,23 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 		dir = vec(at.Rotation.Rotate(dir.f32()))
 	}
 	t := age / 60
-	pos, vel, ok := s.move(pos, dir.mul(speed), t)
+	var phase vec3
+	if s.Wobble.Frequency > 0 {
+		for j := range phase {
+			phase[j] = 2 * math.Pi * r.unit()
+		}
+	}
+	var hit impact
+	var vel vec3
+	var ok bool
+	if w := e.play.Weather; w != nil && !e.flat && !s.Local && s.Floor == nil && s.Swirl == 0 && (w.Height != nil || w.Flow != nil) {
+		born := e.origin + float64(e.start) + birth
+		pos, vel, hit, ok = w.trace(s, pos, dir.mul(speed), phase, born, t, life/60)
+	} else {
+		pos, vel, ok = s.flight(pos, dir.mul(speed), phase, t)
+	}
 	if !ok {
 		return
-	}
-	if s.Wobble.Frequency > 0 {
-		for j, a := range s.Wobble.Amplitude {
-			phase := 2 * math.Pi * r.unit()
-			pos[j] += float64(a) * (math.Sin(2*math.Pi*float64(s.Wobble.Frequency)*t+phase) - math.Sin(phase))
-		}
 	}
 	if s.Swirl != 0 {
 		axis := mgl32.Vec3{0, 1, 0}
@@ -249,6 +260,10 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 			return
 		}
 	}
+	if hit.ripple {
+		hit.append(e.p, e.id, s.Layer, q)
+		return
+	}
 	if !e.looked {
 		e.look, e.looked = s.Look.index(e.p), true
 	}
@@ -272,6 +287,18 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 		}
 	}
 	e.p.Billboards = append(e.p.Billboards, b)
+}
+
+func (s *Source) flight(p, v, phase vec3, t float64) (vec3, vec3, bool) {
+	pos, vel, ok := s.move(p, v, t)
+	if s.Wobble.Frequency > 0 {
+		for j, a := range s.Wobble.Amplitude {
+			if a != 0 {
+				pos[j] += float64(a) * (math.Sin(2*math.Pi*float64(s.Wobble.Frequency)*t+phase[j]) - math.Sin(phase[j]))
+			}
+		}
+	}
+	return pos, vel, ok
 }
 
 // move returns a particle's position and velocity t seconds after birth, and
@@ -343,8 +370,8 @@ func (s *Source) middle() mgl32.Vec3 {
 	return vec(s.Offset).add(v.mul(float64(s.Speed) * f)).add(s.pull().mul(g)).f32()
 }
 
-// Bounds returns a box that holds every billboard of a Play that stays at
-// pose, whatever the tick. For a moving Play, join the boxes of the poses it
+// Bounds returns a box that holds the unmodified billboards of a Play at
+// pose, before Weather and Modify. For a moving Play, join the boxes of the poses it
 // had over the longest particle life.
 func (sys *System) Bounds(pose Pose) (lo, hi mgl32.Vec3) {
 	pose = (&Play{Pose: pose}).at(0)
