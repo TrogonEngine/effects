@@ -60,9 +60,42 @@ sys.Append(frame, effects.Play{ID: 100, Start: hitTick, Pose: effects.Pose{Posit
 - `effects.Presets()` lists the 16 ready-made kinds, from steam and fire to explosion, lightning and portal. `Generate` varies them.
 - `Play.Follow` moves the effect. Particles keep the pose of their birth unless the source is `Local`. `Play.Stop` ends emission and lets live particles finish.
 - `Play.ID` is the first emitter ID. Reserve `sys.Sources()` consecutive IDs for each play.
-- `Bounds` gives a box for a fixed pose. If `Play.Follow` moves the effect, combine the boxes for the poses over the longest particle lifetime. Account for any changes from `Play.Modify` yourself.
+- `Bounds` gives a box for a fixed pose. If `Play.Follow` moves the effect, combine the boxes for the poses over the longest particle lifetime. Account for changes from `Play.Modify` and `Play.Weather` yourself.
 - To avoid growing the frame slices, leave room for `sys.Peak()` more billboards, up to `sys.Sources()` new entries in `frame.Looks` and up to `len(sparks.Glows)` new lights.
 - `Load` and `Save` use JSON and refuse unknown fields.
+
+## Wind and rain on terrain
+
+Attach [Weather](weather.go) to a 3D play for wind and ground contact. The example uses a sheet of water at Y = 0. Replace `Height` with a terrain sampler for hills. A ring follows the local slope, expands and fades. For snow, leave the ripple settings at zero to remove flakes as they touch the ground.
+
+```go
+rain, err := effects.Preset("rain")
+if err != nil { return err }
+// Leave time for a ripple after the drop reaches the water.
+rain.Sources[0].Lifetime = 66
+sys, err := effects.New(rain)
+if err != nil { return err }
+
+weather := &effects.Weather{
+    Height: func(x, z float32) float32 { return 0 },
+    Flow: func(p mgl32.Vec3, tick float64) mgl32.Vec3 {
+        gust := math.Sin(tick/45 + float64(p[2])*.3)
+        return mgl32.Vec3{1 + float32(gust), 0, 0}
+    },
+    RippleSeconds: .22,
+    RippleRadius:  .14,
+}
+if err := sys.AddShaders(renderer); err != nil { return err }
+if err := weather.AddShaders(renderer); err != nil { return err }
+play := effects.Play{ID: 120, Weather: weather}
+
+// Each frame
+sys.Append(frame, play, tick, alpha)
+```
+
+`Flow` supplies additional drift in metres per second, including for sources with zero drag. Both callbacks must return the same finite values on replay. Prewarm can sample negative ticks. For moving emitters, each trail starts at the pose of its birth. The weather path handles world-space 3D sources without `Swirl` or an authored `Floor`. Local and flat sources retain their usual motion.
+
+Sampling runs at 20 Hz with a cap of 96 steps per particle lifetime. The first sampled crossing is refined along the flight path. A ridge narrower than the distance between samples can be missed. Particles born on or below the surface disappear immediately. Ripples replace the original particle and end at its scheduled death or after `RippleSeconds`, whichever comes first. Reserve one extra look for the stock ring shader. Expand culling bounds by maximum drift speed times lifetime in seconds, plus the ripple radius and a small margin for the 3 mm lift above the surface.
 
 ## Generate effects for 3D and 2D
 
