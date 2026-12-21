@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.1.0-alpha.6 - 2026-12-21
+
+### Added
+
+- feat: add particle graph controls and motion identities ([#17](https://github.com/TrogonEngine/effects/pull/17))
+
+### Changed
+
+- Author textured, flipbook and soft particle looks ([#15](https://github.com/TrogonEngine/effects/pull/15))
+
+[Full comparison](https://github.com/TrogonEngine/effects/compare/v0.1.0-alpha.5...v0.1.0-alpha.6)
+
 ## v0.1.0-alpha.5 - 2026-12-20
 
 ### Changed
