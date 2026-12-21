@@ -117,7 +117,7 @@ go run ./cmd/effectgen -kind explosion -2d -seed 7 -set sources.sparks.speed=12 
 
 ## Light and shaders
 
-A source's [`Look`](look.go) says how much of the scene's light its particles take, how much passes through them and whether they are round. Its `Texture` names an image drawn over each particle; [`Play.Textures`](system.go) turns the name into the renderer's texture. `Atlas` and `Flipbook` animate the image's frames, `Blend` is `additive` or `premultiplied`, and `Soft` fades particles near the scene behind them. Textures and softness are 3D only. [`Glow`](glow.go) does the reverse: it is a light the effect casts on the scene. Both work in 3D and in the renderer's [2D scene](https://github.com/TrogonEngine/render/tree/main/scene2d).
+A source's [`Look`](look.go) says how much of the scene's light its particles take, how much passes through them and whether they are round. Its `Texture` names an image drawn over each particle; [`Play.Textures`](system.go) turns the name into the renderer's texture. `Atlas` and `Flipbook` animate the image's frames, `Blend` is `additive` or `premultiplied`, and `Soft` fades particles near the scene behind them. Textures and flipbooks work in 2D and 3D. Depth fading requires a 3D scene. [`Glow`](glow.go) does the reverse: it is a light the effect casts on the scene. Both work in 3D and in the renderer's [2D scene](https://github.com/TrogonEngine/render/tree/main/scene2d).
 
 Give the renderer an effect's shaders before its first frame. Without them the particles are soft discs.
 
@@ -155,3 +155,34 @@ GOWORK=off go test ./...
 Trogon is before 1.0, so a release can change an API or a file format in place. Each module has its own [version](VERSION) and tag. The [SDK](https://trogonengine.github.io/docs/trogon/) tests updates before it adopts them. See the [release policy](https://trogonengine.github.io/docs/trogon/versions/).
 
 No license has been chosen for this module yet.
+
+## GPU events
+
+In Studio's 3D status bar, open **Effects**. Select a clip, assign an
+event and an emitter, then scrub in ten-tick steps or use the arrow keys
+for individual ticks. Add a linked emitter to reuse a template with a
+different delay and envelope. The count, range and significance controls
+affect all clips using that template. Select size, opacity or speed to
+edit a linear multiplier at the playhead. Save writes effects.json to
+the project root. The preview fires the selected event at tick zero.
+
+    g, err := effects.LoadGraph(data)
+    if err != nil { return err }
+    return g.Append(packet, []effects.Event{{Name:"Explosion", Tick:120, Origin:hit}})
+
+Use a fresh packet per frame and retain the relevant event history. The
+clock is 60 Hz with fractional Alpha. A speed change scales the whole
+analytic trajectory. Depth collisions are view-local single reflections
+from visible opaque depth, so replay requires the same scene and camera.
+Ribbons tessellate a trajectory with one shared seed. Rigid mesh particles
+use the first submesh and a standard alpha-blended material. Sort order is
+per emitter. Turn on optical blending for overlapping non-additive layers.
+Smoke receives opaque shadows, fog and scene-depth defocus. It does not
+write depth or cast shadows.
+
+The Vulkan compute pass uses one group of 256 invocations per emitter.
+Split larger effects across templates. There is no CPU simulation fallback.
+Use Renderer.ReadEffectStats(view) only for explicit inspections. PixelArea
+is projected quad coverage in pixels before clipping, masking and depth
+tests, so divide by internal render area to estimate overdraw. Capture
+the particle simulation pass for GPU time.

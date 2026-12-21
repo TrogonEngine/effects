@@ -594,3 +594,27 @@ func BenchmarkAppend10000(b *testing.B) {
 		sys.Append(&p, effects.Play{}, 5000, .5)
 	}
 }
+
+func TestParticleMotionIdentity(t *testing.T) {
+	sys := system(t, source(func(s *effects.Source) { s.Bursts[0].Count = 12 }))
+	play := effects.Play{ID: 11}
+	a := frame(sys, play, 0, 0)
+	later := frame(sys, play, 15, .25)
+	play.ID++
+	second := frame(sys, play, 0, 0)
+	if len(a) != 12 || len(later) != len(a) || len(second) != len(a) {
+		t.Fatal("missing particles")
+	}
+	seen := map[uint64]bool{}
+	for i, b := range a {
+		if b.MotionID != later[i].MotionID || b.Seconds >= later[i].Seconds {
+			t.Fatal("lost identity over time", i)
+		}
+		for _, id := range []uint64{b.MotionID, second[i].MotionID} {
+			if id == 0 || seen[id] {
+				t.Fatal("missing or shared ID", i, id)
+			}
+			seen[id] = true
+		}
+	}
+}
