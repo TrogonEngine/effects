@@ -32,7 +32,7 @@ type Look struct {
 	// Texture names an image drawn over each particle, tinted by its colour.
 	// The program turns the name into the renderer's texture with
 	// [Play.Textures]; without one the look draws as if it had none. The
-	// 2D scene does not draw textures yet.
+	// same texture and atlas work in the 2D scene.
 	Texture string `json:"texture,omitzero"`
 	// Atlas cuts the texture into columns by rows of frames, numbered left
 	// to right from the top row. Zero is one.

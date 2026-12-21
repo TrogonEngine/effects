@@ -185,6 +185,7 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 		return
 	}
 	r := seed(e.id, e.cycle, stream, index)
+	motionID := uint64(r) + 1
 	life := float64(s.Lifetime) * (1 + float64(s.Vary.Lifetime)*r.signed())
 	if age >= life {
 		return
@@ -270,7 +271,7 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 	if !e.looked {
 		e.look, e.looked = s.Look.index(e.p, e.play.Textures), true
 	}
-	b := gfx.Billboard{
+	b := gfx.Billboard{MotionID: motionID,
 		Position: q.Position, Center: e.center, HalfSize: q.HalfSize, Color: q.Color, Emitter: e.id, Layer: s.Layer,
 		Look: e.look, Age: q.Age, Seconds: q.Seconds, Seed: q.Seed, Spin: q.Spin,
 	}
