@@ -117,7 +117,7 @@ go run ./cmd/effectgen -kind explosion -2d -seed 7 -set sources.sparks.speed=12 
 
 ## Light and shaders
 
-A source's [`Look`](look.go) says how much of the scene's light its particles take, how much passes through them and whether they are round. [`Glow`](glow.go) does the reverse: it is a light the effect casts on the scene. Both work in 3D and in the renderer's [2D scene](https://github.com/TrogonEngine/render/tree/main/scene2d).
+A source's [`Look`](look.go) says how much of the scene's light its particles take, how much passes through them and whether they are round. Its `Texture` names an image drawn over each particle; [`Play.Textures`](system.go) turns the name into the renderer's texture. `Atlas` and `Flipbook` animate the image's frames, `Blend` is `additive` or `premultiplied`, and `Soft` fades particles near the scene behind them. Textures and softness are 3D only. [`Glow`](glow.go) does the reverse: it is a light the effect casts on the scene. Both work in 3D and in the renderer's [2D scene](https://github.com/TrogonEngine/render/tree/main/scene2d).
 
 Give the renderer an effect's shaders before its first frame. Without them the particles are soft discs.
 

@@ -123,6 +123,6 @@ func (hit impact) append(p *gfx.FramePacket, id uint32, layer int32, q Particle)
 	p.Billboards = append(p.Billboards, gfx.Billboard{
 		Position: q.Position, Center: q.Position, Right: right, Up: hit.normal.Cross(right),
 		HalfSize: mgl32.Vec2{radius, radius}, Color: q.Color, Emitter: id, Layer: layer,
-		Look: look.index(p), Seed: q.Seed, Age: hit.age, Seconds: hit.seconds,
+		Look: look.index(p, nil), Seed: q.Seed, Age: hit.age, Seconds: hit.seconds,
 	})
 }

@@ -319,6 +319,8 @@ func (s *Source) limits() []limit {
 		{"look.light", -1, []float32{s.Look.Light}, 0, 1},
 		{"look.scatter", -1, []float32{s.Look.Scatter}, 0, 1},
 		{"look.round", -1, []float32{s.Look.Round}, 0, 1},
+		{"look.soft", -1, []float32{s.Look.Soft}, 0, maxExtent},
+		{"look.flipbook.rate", -1, []float32{s.Look.Flipbook.Rate}, 0, 1000},
 	}
 }
 
@@ -364,6 +366,9 @@ func (s *Source) validateFlat() error {
 func (s *Source) validate() error {
 	if err := checkLimits(s.limits()); err != nil {
 		return err
+	}
+	if err := s.Look.validate(); err != nil {
+		return fmt.Errorf("look.%w", err)
 	}
 	switch {
 	case s.Facing != "" && s.Facing != FaceCamera && s.Facing != FaceGround:

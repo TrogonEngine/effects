@@ -3,6 +3,7 @@ package effects
 import (
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -41,6 +42,9 @@ func (e Effect) Fields() []Field {
 		whole(at+"count", s.Count, 0, maxCount)
 		whole(at+"duration", int(s.Duration), 1, maxTicks)
 		whole(at+"lifetime", int(s.Lifetime), 1, maxTicks)
+		whole(at+"look.atlas.0", int(s.Look.Atlas[0]), 0, maxAtlas)
+		whole(at+"look.atlas.1", int(s.Look.Atlas[1]), 0, maxAtlas)
+		whole(at+"look.flipbook.frames", int(s.Look.Flipbook.Frames), 0, math.MaxUint16)
 		add(at, s.limits())
 	}
 	for i := range e.Glows {
