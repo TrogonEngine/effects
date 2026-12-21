@@ -43,8 +43,8 @@ func design(kind string) (Effect, []int, bool) {
 	cool := []ColorKey{white(0, 1), {At: .6, Color: mgl32.Vec4{.6, .3, .15, 1}}, {At: 1, Color: mgl32.Vec4{.2, .05, .02, 0}}}
 	grow := func(from float32) []SizeKey { return []SizeKey{{At: 0, Scale: from}, {At: 1, Scale: 1}} }
 	puff := Look{Shader: "trogon.smoke", Light: 1, Scatter: .5}
-	streak := Look{Shader: "trogon.streak", Additive: true}
-	star := Look{Shader: "trogon.star", Additive: true}
+	streak := Look{Shader: "trogon.streak", Blend: Additive}
+	star := Look{Shader: "trogon.star", Blend: Additive}
 	drop := Look{Shader: "trogon.drop", Light: .8, Scatter: .4}
 	once := func(n int) []Burst { return []Burst{{Count: n}} }
 
@@ -83,7 +83,7 @@ func design(kind string) (Effect, []int, bool) {
 				white(0, 0), white(.1, 1), {At: 1, Color: mgl32.Vec4{.5, .15, .07, 0}},
 			},
 			Vary: Vary{Lifetime: .3, Speed: .3, Size: .3, Brightness: .2}, Spin: Spin{Angle: .25},
-			Look: Look{Shader: "trogon.flame", Additive: true},
+			Look: Look{Shader: "trogon.flame", Blend: Additive},
 		})
 		add(mainHue, Source{
 			Name: "embers", Count: 9, Duration: 60, Prewarm: 90, Lifetime: 80,
@@ -161,7 +161,7 @@ func design(kind string) (Effect, []int, bool) {
 				white(0, 1), {At: .35, Color: mgl32.Vec4{.7, .45, .35, .9}}, {At: 1, Color: mgl32.Vec4{.1, .05, .04, 0}},
 			},
 			Vary: Vary{Lifetime: .3, Speed: .5, Size: .35, Brightness: .3}, Spin: Spin{Angle: math.Pi, Rate: 1},
-			Look: Look{Shader: "trogon.smoke", Params: mgl32.Vec4{1, 1.6}, Additive: true},
+			Look: Look{Shader: "trogon.smoke", Params: mgl32.Vec4{1, 1.6}, Blend: Additive},
 		})
 		add(natural, Source{
 			Name: "smoke", Bursts: []Burst{{At: 6, Count: 22}}, Duration: 10, Loops: 1, Lifetime: 130, Layer: -1,
@@ -186,7 +186,7 @@ func design(kind string) (Effect, []int, bool) {
 		add(mainHue, Source{
 			Name: "wave", Bursts: once(1), Duration: 1, Loops: 1, Lifetime: 22, Offset: mgl32.Vec3{0, .03, 0}, Facing: FaceGround,
 			Size: mgl32.Vec2{3.2, 3.2}, SizeOver: []SizeKey{{At: 0, Scale: .05}, {At: .4, Scale: .7}, {At: 1, Scale: 1}},
-			Color: mgl32.Vec4{3, 1.6, .7, .6}, ColorOver: out, Look: Look{Shader: "trogon.ring", Additive: true},
+			Color: mgl32.Vec4{3, 1.6, .7, .6}, ColorOver: out, Look: Look{Shader: "trogon.ring", Blend: Additive},
 		})
 		e.Glows = []Glow{{Name: "flash", Offset: mgl32.Vec3{0, .8, 0}, Color: mgl32.Vec3{1, .55, .22}, Intensity: 30, Range: 14,
 			Life: 40, Over: []SizeKey{{At: 0, Scale: 1}, {At: .3, Scale: .45}, {At: 1, Scale: 0}}, Shadows: true}}
@@ -222,7 +222,7 @@ func design(kind string) (Effect, []int, bool) {
 		add(mainHue, Source{
 			Name: "bolt", Bursts: []Burst{{Count: 1}, {At: 9, Count: 1}, {At: 15, Count: 1}}, Duration: 70, Lifetime: 12,
 			Offset: mgl32.Vec3{0, 2, 0}, Size: mgl32.Vec2{1, 2}, Color: mgl32.Vec4{2, 3.2, 8, 1},
-			ColorOver: []ColorKey{white(0, 1), white(.5, .8), white(1, 0)}, Look: Look{Shader: "trogon.bolt", Additive: true},
+			ColorOver: []ColorKey{white(0, 1), white(.5, .8), white(1, 0)}, Look: Look{Shader: "trogon.bolt", Blend: Additive},
 		})
 		add(accent, Source{
 			Name: "sparks", Bursts: []Burst{{Count: 14}, {At: 9, Count: 14}, {At: 15, Count: 14}}, Duration: 70, Lifetime: 30,
@@ -238,7 +238,7 @@ func design(kind string) (Effect, []int, bool) {
 		add(mainHue, Source{
 			Name: "rune", Count: 1, Duration: 120, Prewarm: 120, Lifetime: 240, Offset: mgl32.Vec3{0, .03, 0}, Facing: FaceGround, Local: true,
 			Size: mgl32.Vec2{1.1, 1.1}, Color: mgl32.Vec4{1.4, .5, 3.2, .55}, ColorOver: []ColorKey{white(0, 0), white(.5, 1), white(1, 0)},
-			Look: Look{Shader: "trogon.rune", Additive: true},
+			Look: Look{Shader: "trogon.rune", Blend: Additive},
 		})
 		add(accent, Source{
 			Name: "stars", Count: 22, Duration: 60, Prewarm: 120, Lifetime: 100, Local: true,
@@ -251,7 +251,7 @@ func design(kind string) (Effect, []int, bool) {
 			Shape: Shape{Kind: Disc, Radius: .7, Hollow: .5}, Direction: up, Speed: .7, Swirl: -1.2,
 			Size: mgl32.Vec2{.4, .4}, SizeOver: grow(.5), Color: mgl32.Vec4{.5, .15, 1.2, .25}, ColorOver: fade,
 			Spin: Spin{Angle: math.Pi, Rate: .7}, Vary: Vary{Lifetime: .3, Speed: .3, Size: .3},
-			Look: Look{Shader: "trogon.smoke", Additive: true},
+			Look: Look{Shader: "trogon.smoke", Blend: Additive},
 		})
 		e.Glows = []Glow{{Name: "glow", Offset: mgl32.Vec3{0, .6, 0}, Color: mgl32.Vec3{.55, .25, 1}, Intensity: 3, Range: 5, Flicker: .2}}
 	case "portal":
@@ -259,13 +259,13 @@ func design(kind string) (Effect, []int, bool) {
 		add(mainHue, Source{
 			Name: "ring", Count: 1, Duration: 60, Prewarm: 120, Lifetime: 120, Offset: at, Local: true,
 			Size: mgl32.Vec2{1.15, 1.15}, Color: mgl32.Vec4{.4, 1.6, 4, .8}, ColorOver: []ColorKey{white(0, 0), white(.5, 1), white(1, 0)},
-			Look: Look{Shader: "trogon.ring", Params: mgl32.Vec4{.35}, Additive: true},
+			Look: Look{Shader: "trogon.ring", Params: mgl32.Vec4{.35}, Blend: Additive},
 		})
 		add(mainHue, Source{
 			Name: "haze", Count: 12, Duration: 60, Prewarm: 120, Lifetime: 80, Offset: at, Local: true,
 			Shape: Shape{Kind: Sphere, Radius: .8}, Speed: -.5,
 			Size: mgl32.Vec2{.55, .55}, Color: mgl32.Vec4{.08, .28, .9, .16}, ColorOver: fade,
-			Spin: Spin{Angle: math.Pi, Rate: 1.5}, Vary: Vary{Lifetime: .3, Size: .3}, Look: Look{Shader: "trogon.smoke", Additive: true},
+			Spin: Spin{Angle: math.Pi, Rate: 1.5}, Vary: Vary{Lifetime: .3, Size: .3}, Look: Look{Shader: "trogon.smoke", Blend: Additive},
 		})
 		add(accent, Source{
 			Name: "motes", Count: 40, Duration: 60, Prewarm: 120, Lifetime: 60, Offset: at, Local: true,
@@ -278,7 +278,7 @@ func design(kind string) (Effect, []int, bool) {
 		add(mainHue, Source{
 			Name: "ring", Count: 1, Duration: 50, Prewarm: 100, Lifetime: 80, Offset: mgl32.Vec3{0, .03, 0}, Facing: FaceGround, Local: true,
 			Size: mgl32.Vec2{1, 1}, SizeOver: grow(.2), Color: mgl32.Vec4{.5, 2.6, .9, .5}, ColorOver: fade,
-			Look: Look{Shader: "trogon.ring", Additive: true},
+			Look: Look{Shader: "trogon.ring", Blend: Additive},
 		})
 		add(accent, Source{
 			Name: "stars", Count: 18, Duration: 60, Prewarm: 120, Lifetime: 85, Local: true,

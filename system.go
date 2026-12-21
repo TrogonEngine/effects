@@ -34,6 +34,9 @@ type Play struct {
 	// Weather samples world-space flow and terrain before Modify. Include
 	// the extra drift and ripple radius when culling by Bounds.
 	Weather *Weather
+	// Textures returns the renderer's texture of a look's texture name, or
+	// 0 when it has none yet. It is called once per source and frame.
+	Textures func(name string) gfx.TextureID
 }
 
 // Particle is one live particle, as [Play.Modify] sees it.
@@ -265,7 +268,7 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 		return
 	}
 	if !e.looked {
-		e.look, e.looked = s.Look.index(e.p), true
+		e.look, e.looked = s.Look.index(e.p, e.play.Textures), true
 	}
 	b := gfx.Billboard{
 		Position: q.Position, Center: e.center, HalfSize: q.HalfSize, Color: q.Color, Emitter: e.id, Layer: s.Layer,
