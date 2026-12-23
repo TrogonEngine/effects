@@ -180,7 +180,8 @@ per emitter. Turn on optical blending for overlapping non-additive layers.
 Smoke receives opaque shadows, fog and scene-depth defocus. It does not
 write depth or cast shadows.
 
-The Vulkan compute pass uses one group of 256 invocations per emitter.
+On supported Vulkan, DX12 and Metal devices, the particle compute pass
+uses one group of 256 invocations per emitter.
 Split larger effects across templates. There is no CPU simulation fallback.
 Use Renderer.ReadEffectStats(view) only for explicit inspections. PixelArea
 is projected quad coverage in pixels before clipping, masking and depth
