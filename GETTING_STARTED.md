@@ -87,13 +87,15 @@ weather := &effects.Weather{
 }
 if err := sys.AddShaders(renderer); err != nil { return err }
 if err := weather.AddShaders(renderer); err != nil { return err }
-play := effects.Play{ID: 120, Weather: weather}
+play := effects.Play{ID: 120, Weather: weather, WeatherCache: new(effects.WeatherCache)}
 
 // Each frame
 sys.Append(frame, play, tick, alpha)
 ```
 
 `Flow` supplies additional drift in metres per second, including for sources with zero drag. Both callbacks must return the same finite values on replay. Prewarm can sample negative ticks. For moving emitters, each trail starts at the pose of its birth. The weather path handles world-space 3D sources without `Swirl` or an authored `Floor`. Local and flat sources retain their usual motion.
+
+`WeatherCache` is optional and saves most of the cost of steady playback: each frame continues the flights of the last one instead of repeating them from birth. The picture is the same without it, also after a seek. Keep one per play. Replacing `Flow` or `Height` is noticed, but call `Reset` after changing something they read, such as edited terrain. Store the functions once: a closure or method value made anew for each frame counts as replaced.
 
 Sampling runs at 20 Hz with a cap of 96 steps per particle lifetime. The first sampled crossing is refined along the flight path. A ridge narrower than the distance between samples can be missed. Particles born on or below the surface disappear immediately. Ripples replace the original particle and end at its scheduled death or after `RippleSeconds`, whichever comes first. Reserve one extra look for the stock ring shader. Expand culling bounds by maximum drift speed times lifetime in seconds, plus the ripple radius and a small margin for the 3 mm lift above the surface.
 
