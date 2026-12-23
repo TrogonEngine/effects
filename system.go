@@ -34,6 +34,9 @@ type Play struct {
 	// Weather samples world-space flow and terrain before Modify. Include
 	// the extra drift and ripple radius when culling by Bounds.
 	Weather *Weather
+	// WeatherCache, when set, makes frames that follow each other cheaper to
+	// sample under Weather. It never changes the picture.
+	WeatherCache *WeatherCache
 	// Textures returns the renderer's texture of a look's texture name, or
 	// 0 when it has none yet. It is called once per source and frame.
 	Textures func(name string) gfx.TextureID
@@ -88,8 +91,20 @@ func (sys *System) Peak() int { return sys.peak }
 // alpha in [0, 1), their looks and the lights of the effect's glows. The renderer sorts them, so their order carries no meaning,
 // but it is the same for the same arguments.
 func (sys *System) Append(p *gfx.FramePacket, play Play, tick uint64, alpha float32) {
+	var trails []sourceTrails
+	var epoch uint64
+	if c := play.WeatherCache; c != nil && play.Weather != nil && c.begin(play.Weather, len(sys.effect.Sources)) {
+		defer c.mu.Unlock()
+		trails, epoch = c.sources, c.epoch
+	}
 	for i := range sys.effect.Sources {
-		sys.effect.Sources[i].append(p, &play, play.ID+uint32(i), tick, alpha, sys.effect.Flat)
+		s := &sys.effect.Sources[i]
+		var st *sourceTrails
+		if trails != nil && s.weathered(play.Weather, sys.effect.Flat) {
+			st = &trails[i]
+			st.bind(s, epoch)
+		}
+		s.append(p, &play, play.ID+uint32(i), tick, alpha, sys.effect.Flat, st)
 	}
 	for i := range sys.effect.Glows {
 		sys.effect.Glows[i].append(p, &play, play.ID+uint32(i), float64(tick)+float64(alpha))
@@ -109,7 +124,7 @@ func (play *Play) at(tick float64) Pose {
 	return pose
 }
 
-func (s *Source) append(p *gfx.FramePacket, play *Play, id uint32, tick uint64, alpha float32, flat bool) {
+func (s *Source) append(p *gfx.FramePacket, play *Play, id uint32, tick uint64, alpha float32, flat bool, trails *sourceTrails) {
 	if tick < play.Start {
 		return
 	}
@@ -123,7 +138,7 @@ func (s *Source) append(p *gfx.FramePacket, play *Play, id uint32, tick uint64, 
 		stop = play.Stop - play.Start + uint64(s.Prewarm)
 	}
 	pose := play.at(float64(tick) + float64(alpha))
-	e := emission{s: s, p: p, play: play, id: id, flat: flat, pose: pose, center: pose.apply(s.middle()),
+	e := emission{s: s, p: p, play: play, id: id, flat: flat, weather: s.weathered(play.Weather, flat), trails: trails, pose: pose, center: pose.apply(s.middle()),
 		origin: float64(play.Start) - float64(s.Prewarm)}
 
 	period, life := s.period(), s.maxLife()
@@ -149,14 +164,23 @@ func (s *Source) append(p *gfx.FramePacket, play *Play, id uint32, tick uint64, 
 			lo := max(0, int(math.Floor((e.now-life)/step)))
 			hi := min(s.Count-1, int(min(e.now/step, float64(s.Count)))+1)
 			for k := lo; k <= hi; k++ {
+				if trails != nil {
+					e.trail = trails.ofStream(c, k)
+				}
 				e.emit(0, uint32(k), float64(k)*step)
 			}
 		}
+		before := 0 // Particles of the earlier bursts.
 		for b, burst := range s.Bursts {
+			slot := before
+			before += burst.Count
 			if age := e.now - float64(burst.At); age < 0 || age >= life {
 				continue
 			}
 			for k := range burst.Count {
+				if trails != nil {
+					e.trail = trails.ofBurst(c, slot+k)
+				}
 				e.emit(uint32(b)+1, uint32(k), float64(burst.At))
 			}
 		}
@@ -171,6 +195,9 @@ type emission struct {
 	id           uint32
 	look         uint32 // Index in the packet plus one; set by the first particle.
 	looked, flat bool
+	weather      bool // Whether Play.Weather moves this source.
+	trails       *sourceTrails
+	trail        *trail // Of the particle to emit; nil without a cache.
 	pose         Pose
 	center       mgl32.Vec3
 	origin       float64 // Tick at which the first cycle starts.
@@ -185,7 +212,7 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 		return
 	}
 	r := seed(e.id, e.cycle, stream, index)
-	motionID := uint64(r) + 1
+	motionID, identity := uint64(r)+1, r
 	life := float64(s.Lifetime) * (1 + float64(s.Vary.Lifetime)*r.signed())
 	if age >= life {
 		return
@@ -221,9 +248,12 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 	var hit impact
 	var vel vec3
 	var ok bool
-	if w := e.play.Weather; w != nil && !e.flat && !s.Local && s.Floor == nil && s.Swirl == 0 && (w.Height != nil || w.Flow != nil) {
+	if e.weather {
 		born := e.origin + float64(e.start) + birth
-		pos, vel, hit, ok = w.trace(s, pos, dir.mul(speed), phase, born, t, life/60)
+		if e.trail != nil {
+			e.trail.own(identity, born, at, e.trails.epoch)
+		}
+		pos, vel, hit, ok = e.play.Weather.trace(s, pos, dir.mul(speed), phase, born, t, life/60, e.trail)
 	} else {
 		pos, vel, ok = s.flight(pos, dir.mul(speed), phase, t)
 	}
@@ -291,6 +321,11 @@ func (e *emission) emit(stream, index uint32, birth float64) {
 		}
 	}
 	e.p.Billboards = append(e.p.Billboards, b)
+}
+
+// weathered reports whether w moves the particles of the source.
+func (s *Source) weathered(w *Weather, flat bool) bool {
+	return w != nil && !flat && !s.Local && s.Floor == nil && s.Swirl == 0 && (w.Height != nil || w.Flow != nil)
 }
 
 func (s *Source) flight(p, v, phase vec3, t float64) (vec3, vec3, bool) {

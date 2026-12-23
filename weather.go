@@ -54,16 +54,40 @@ func (w *Weather) clearance(p vec3) float64 {
 // Replay the same prefix on each seek. Fixed steps are anchored at birth,
 // never at the last rendered frame. Use the analytical free trajectory and
 // integrate only the external flow, capping terrain work for long lives.
-func (w *Weather) trace(s *Source, start, v, phase vec3, born, t, life float64) (vec3, vec3, impact, bool) {
-	if w.Height != nil && w.clearance(start) <= 0 {
-		return vec3{}, vec3{}, impact{}, false
-	}
+// With a trail, start from the whole steps it holds and add new ones to it.
+func (w *Weather) trace(s *Source, start, v, phase vec3, born, t, life float64, tr *trail) (vec3, vec3, impact, bool) {
+	ripples := w.RippleSeconds > 0 && w.RippleRadius > 0
 	step := max(1./20, life/96)
-	prev := start
+	first, prev := 0, start
 	var drift vec3
-	for i := 0; ; i++ {
+	if tr != nil && tr.reaches(t, step) {
+		end := float64(int(tr.steps)+1) * step
+		switch {
+		case tr.stage == buried, tr.stage != flying && (!ripples || t-end >= float64(w.RippleSeconds)):
+			return vec3{}, vec3{}, impact{}, false
+		case tr.stage == struck:
+			if tr.radius != w.RippleRadius {
+				tr.normal, tr.radius = w.normal(tr.position), w.RippleRadius
+			}
+			return w.ripple(tr.position, tr.normal, t-tr.contact)
+		}
+		first, prev, drift = int(tr.steps), tr.position, tr.drift
+	} else {
+		under := w.Height != nil && w.clearance(start) <= 0
+		if tr != nil {
+			tr.stage, tr.steps, tr.position, tr.drift = flying, 0, start, vec3{}
+			if under {
+				tr.stage = buried
+			}
+		}
+		if under {
+			return vec3{}, vec3{}, impact{}, false
+		}
+	}
+	for i := first; ; i++ {
 		from := float64(i) * step
-		to := min(t, float64(i+1)*step)
+		end := float64(i+1) * step
+		to := min(t, end)
 		var wind vec3
 		if w.Flow != nil {
 			wind = vec(w.Flow(prev.f32(), born+from*60))
@@ -74,7 +98,12 @@ func (w *Weather) trace(s *Source, start, v, phase vec3, born, t, life float64) 
 		}
 		pos, vel := at(to)
 		if w.Height != nil && w.clearance(pos) <= 0 {
-			if !(w.RippleSeconds > 0 && w.RippleRadius > 0) || t-to >= float64(w.RippleSeconds) {
+			// A partial step ends elsewhere in the next frame.
+			whole := tr != nil && to == end
+			if whole {
+				tr.stage = landed
+			}
+			if !ripples || t-to >= float64(w.RippleSeconds) {
 				return vec3{}, vec3{}, impact{}, false
 			}
 			// Solve on the actual trajectory. Keep the original flow
@@ -91,22 +120,42 @@ func (w *Weather) trace(s *Source, start, v, phase vec3, born, t, life float64) 
 				}
 			}
 			seconds := t - hi
-			if seconds >= float64(w.RippleSeconds) {
+			if !whole && seconds >= float64(w.RippleSeconds) {
 				return vec3{}, vec3{}, impact{}, false
 			}
-			x, z := float32(pos[0]), float32(pos[2])
-			h := max(.01, w.RippleRadius*.25)
-			n := mgl32.Vec3{w.Height(x-h, z) - w.Height(x+h, z), 2 * h, w.Height(x, z-h) - w.Height(x, z+h)}.Normalize()
-			pos[1] = float64(w.Height(x, z))
-			hit := impact{ripple: true, age: float32(seconds / float64(w.RippleSeconds)), seconds: float32(seconds), radius: w.RippleRadius, normal: n}
-			return pos.add(vec(n).mul(.003)), vec3{}, hit, true
+			n := w.normal(pos)
+			pos[1] = float64(w.Height(float32(pos[0]), float32(pos[2])))
+			if whole {
+				tr.stage, tr.position, tr.contact = struck, pos, hi
+				tr.normal, tr.radius = n, w.RippleRadius
+			}
+			return w.ripple(pos, n, seconds)
 		}
 		if to == t {
 			return pos, vel, impact{}, true
 		}
 		prev = pos
 		drift = drift.add(wind.mul(to - from))
+		if tr != nil {
+			tr.steps, tr.position, tr.drift = uint16(i+1), prev, drift
+		}
 	}
+}
+
+// normal estimates the slope of the ground under a ripple.
+func (w *Weather) normal(pos vec3) mgl32.Vec3 {
+	x, z := float32(pos[0]), float32(pos[2])
+	h := max(.01, w.RippleRadius*.25)
+	return mgl32.Vec3{w.Height(x-h, z) - w.Height(x+h, z), 2 * h, w.Height(x, z-h) - w.Height(x, z+h)}.Normalize()
+}
+
+// ripple returns the ring of a contact some seconds ago, if it still shows.
+func (w *Weather) ripple(pos vec3, n mgl32.Vec3, seconds float64) (vec3, vec3, impact, bool) {
+	if seconds >= float64(w.RippleSeconds) {
+		return vec3{}, vec3{}, impact{}, false
+	}
+	hit := impact{ripple: true, age: float32(seconds / float64(w.RippleSeconds)), seconds: float32(seconds), radius: w.RippleRadius, normal: n}
+	return pos.add(vec(n).mul(.003)), vec3{}, hit, true
 }
 
 func (hit impact) append(p *gfx.FramePacket, id uint32, layer int32, q Particle) {
