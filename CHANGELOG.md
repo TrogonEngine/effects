@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.2.0 - 2026-12-24
+
+### Added
+
+- feat: let particles carry heat ([#23](https://github.com/TrogonEngine/effects/pull/23))
+
+### Performance
+
+- perf: continue weather flights between frames with an optional cache ([#20](https://github.com/TrogonEngine/effects/pull/20))
+
+### Changed
+
+- docs: update the effects guide ([#21](https://github.com/TrogonEngine/effects/pull/21))
+
+[Full comparison](https://github.com/TrogonEngine/effects/compare/v0.1.1...v0.2.0)
+
 ## v0.1.1 - 2026-12-21
 
 ### Fixed
