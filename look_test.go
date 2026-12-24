@@ -66,6 +66,35 @@ func TestTexturedLook(t *testing.T) {
 	}
 }
 
+// Hot air reaches the packet from sources and from graphs, seen or not.
+func TestHotLook(t *testing.T) {
+	e := texturedEffect()
+	e.Sources[0].Look = effects.Look{Blend: effects.Unseen, Heat: 1.5}
+	b, err := json.Marshal(e)
+	if err != nil || !strings.Contains(string(b), `"look":{"blend":"unseen","heat":1.5}`) {
+		t.Fatal(string(b), err)
+	}
+	sys, err := effects.New(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &gfx.FramePacket{}
+	sys.Append(p, effects.Play{}, 1, 0)
+	want := gfx.ParticleLook{Blend: gfx.ParticleUnseen, Heat: 1.5}
+	if len(p.Billboards) == 0 || len(p.Looks) != 1 || p.Looks[0] != want {
+		t.Errorf("%d billboards, looks %+v", len(p.Billboards), p.Looks)
+	}
+	g := effects.Graph{Clips: []effects.Clip{{Event: "burn", Duration: 60}},
+		Emitters: []effects.Template{{Name: "air", Look: want, Source: gfx.GPUEmitter{Count: 4, Lifetime: 60}}}}
+	if err := g.Validate(); err != nil {
+		t.Error(err)
+	}
+	g.Emitters[0].Look.Heat = -1
+	if g.Validate() == nil {
+		t.Error("a graph with cold air")
+	}
+}
+
 func TestLookValidation(t *testing.T) {
 	for _, c := range []struct {
 		set  func(*effects.Look)
@@ -75,6 +104,7 @@ func TestLookValidation(t *testing.T) {
 		{func(l *effects.Look) { l.Atlas[0] = 300 }, "look.atlas"},
 		{func(l *effects.Look) { l.Texture = "" }, "need a texture"},
 		{func(l *effects.Look) { l.Soft = -1 }, "look.soft"},
+		{func(l *effects.Look) { l.Heat = -1 }, "look.heat"},
 		{func(l *effects.Look) { l.Flipbook.Rate = 5000 }, "look.flipbook.rate"},
 	} {
 		e := texturedEffect()
