@@ -22,6 +22,7 @@ type Look struct {
 	// Blend is how the colour is laid over what is behind: empty covers it
 	// by the alpha, [Additive] adds it, for fire and magic, and
 	// [Premultiplied] takes a colour already multiplied by its alpha.
+	// [Unseen] shows nothing but the Heat.
 	Blend string `json:"blend,omitzero"`
 	// Light, Scatter and Round are in [0, 1]: how much of the colour takes
 	// the scene's light, how much light passes through, and how the surface
@@ -42,12 +43,16 @@ type Look struct {
 	// Soft fades particles out over this many metres in front of the scene
 	// behind them, so they meet the ground without a hard line.
 	Soft float32 `json:"soft,omitzero"`
+	// Heat makes the air around the particles shimmer, times the alpha of
+	// their colour: 1 for the air over a fire. It takes a 3D scene.
+	Heat float32 `json:"heat,omitzero"`
 }
 
 // Blends of a [Look].
 const (
 	Additive      = "additive"
 	Premultiplied = "premultiplied"
+	Unseen        = "unseen"
 )
 
 // Flipbook plays the frames of a look's atlas. See [gfx.Flipbook].
@@ -70,7 +75,7 @@ const maxAtlas = 256
 
 func (l *Look) validate() error {
 	switch {
-	case l.Blend != "" && l.Blend != Additive && l.Blend != Premultiplied:
+	case l.Blend != "" && l.Blend != Additive && l.Blend != Premultiplied && l.Blend != Unseen:
 		return fmt.Errorf("blend: unknown %q", l.Blend)
 	case l.Atlas[0] > maxAtlas || l.Atlas[1] > maxAtlas:
 		return fmt.Errorf("atlas: %v is outside 0 to %d", l.Atlas, maxAtlas)
@@ -86,6 +91,8 @@ func (l *Look) blend() gfx.ParticleBlend {
 		return gfx.ParticleAdditive
 	case Premultiplied:
 		return gfx.ParticlePremultiplied
+	case Unseen:
+		return gfx.ParticleUnseen
 	}
 	return gfx.ParticleAlpha
 }
@@ -159,7 +166,7 @@ func (sys *System) AddShaders(to ...gfx.ParticleShaders) error {
 // textures resolves its texture, when it has one.
 func (l *Look) index(p *gfx.FramePacket, textures func(string) gfx.TextureID) uint32 {
 	g := gfx.ParticleLook{Shader: gfx.ParticleShaderOf(l.Shader), Params: l.Params, Blend: l.blend(), Light: l.Light, Scatter: l.Scatter, Round: l.Round,
-		Atlas: l.Atlas, Soft: l.Soft, Flipbook: gfx.Flipbook(l.Flipbook)}
+		Atlas: l.Atlas, Soft: l.Soft, Heat: l.Heat, Flipbook: gfx.Flipbook(l.Flipbook)}
 	if l.Texture != "" && textures != nil {
 		g.Texture = textures(l.Texture)
 	}

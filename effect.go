@@ -320,6 +320,7 @@ func (s *Source) limits() []limit {
 		{"look.scatter", -1, []float32{s.Look.Scatter}, 0, 1},
 		{"look.round", -1, []float32{s.Look.Round}, 0, 1},
 		{"look.soft", -1, []float32{s.Look.Soft}, 0, maxExtent},
+		{"look.heat", -1, []float32{s.Look.Heat}, 0, 100},
 		{"look.flipbook.rate", -1, []float32{s.Look.Flipbook.Rate}, 0, 1000},
 	}
 }
